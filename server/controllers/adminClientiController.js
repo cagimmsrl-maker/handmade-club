@@ -94,7 +94,9 @@ async function esportaMarketing(req, res, next) {
     const righe = [
       ['Nome', 'Cognome', 'Telefono', 'Iscritto il', 'Consenso marketing il'].join(';'),
       ...rows.map((r) => [
-        pulisci(r.nome), pulisci(r.cognome), pulisci(tel(r.telefono)),
+        // ="+39…": così Excel lo tiene come testo. Senza, lo legge come numero
+        // e lo mostra in notazione scientifica (3,93E+11), perdendo anche il +.
+        pulisci(r.nome), pulisci(r.cognome), `"=""${tel(r.telefono)}"""`,
         pulisci(new Date(r.created_at).toLocaleDateString('it-IT')),
         pulisci(new Date(r.consenso_marketing_il).toLocaleDateString('it-IT')),
       ].join(';')),
