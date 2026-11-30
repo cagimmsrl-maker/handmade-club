@@ -118,7 +118,12 @@ export default function Notifiche() {
           Elenco dei clienti che hanno dato il <strong>consenso marketing</strong> (nome, cognome, telefono), in CSV. Solo loro si possono contattare;
           nel messaggio ricorda sempre come smettere di riceverli (es. "rispondi STOP").
         </p>
-        <a className="btn btn-secondario" href="/api/admin/clienti/export-marketing.csv" download>Scarica elenco (CSV)</a>
+        <a className="btn btn-primario" href="/api/admin/clienti/export-marketing.vcf" download>Scarica per la rubrica del telefono</a>
+        <p className="testo-secondario" style={{ marginTop: 8 }}>
+          Apri questo file dal telefono del locale: i contatti entrano in rubrica tutti insieme, con "Club" dopo il nome
+          (cerca "Club" per trovarli o cancellarli). Poi in WhatsApp Business li scegli per l'inoltro o la lista broadcast.
+        </p>
+        <a className="btn btn-secondario" style={{ marginTop: 10 }} href="/api/admin/clienti/export-marketing.csv" download>Scarica elenco (CSV)</a>
       </div>
 
       <div className="card">

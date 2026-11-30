@@ -107,4 +107,40 @@ async function esportaMarketing(req, res, next) {
   }
 }
 
-module.exports = { elenco, bloccaTessera, esportaMarketing, origini, codiceAccesso };
+// Stesso elenco (solo clienti attivi con consenso marketing) in formato rubrica
+// (vCard 3.0): si apre sul telefono del locale e i contatti entrano tutti in
+// un colpo, pronti per WhatsApp Business. Ogni contatto finisce con "Club",
+// così in rubrica si trovano (e si cancellano) tutti insieme cercando "Club".
+async function esportaMarketingRubrica(req, res, next) {
+  try {
+    const { rows } = await pool.query(
+      `SELECT c.nome, c.cognome, c.telefono
+       FROM clienti c
+       WHERE c.stato = 'attivo' AND c.consenso_marketing_il IS NOT NULL AND c.consenso_marketing_revocato_il IS NULL
+       ORDER BY c.cognome, c.nome`
+    );
+    const esc = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/[\r\n]+/g, ' ').replace(/([,;])/g, '\\$1').trim();
+    const tel = (t) => {
+      const cifre = String(t || '').replace(/\D/g, '');
+      return cifre.startsWith('39') && cifre.length > 10 ? `+${cifre}` : `+39${cifre}`;
+    };
+    const schede = rows.map((r) => {
+      const nome = esc(r.nome); const cognome = esc(r.cognome);
+      return [
+        'BEGIN:VCARD', 'VERSION:3.0',
+        `N:${cognome} Club;${nome};;;`,
+        `FN:${[nome, cognome].filter(Boolean).join(' ')} Club`,
+        'ORG:Handmade Club',
+        `TEL;TYPE=CELL:${tel(r.telefono)}`,
+        'END:VCARD',
+      ].join('\r\n');
+    });
+    res.setHeader('Content-Type', 'text/vcard; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="handmade-club-contatti-${new Date().toISOString().slice(0, 10)}.vcf"`);
+    res.send(schede.join('\r\n') + '\r\n');
+  } catch (err) {
+    next(err);
+  }
+}
+
+module.exports = { elenco, bloccaTessera, esportaMarketing, esportaMarketingRubrica, origini, codiceAccesso };

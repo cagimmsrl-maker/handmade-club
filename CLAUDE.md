@@ -256,6 +256,9 @@ si genera una chiave con la sede Pontani. In più, solo per lei:
   storico in `notifiche`); 404/410 dal servizio push = iscrizione cancellata; cancellazione account e
   anonimizzazione cancellano le iscrizioni. `GET /admin/clienti/export-marketing.csv`: elenco (nome,
   cognome, telefono) dei soli clienti con consenso marketing, per WhatsApp/SMS fatti a mano.
+  Stesso elenco in formato rubrica: `GET /admin/clienti/export-marketing.vcf` (vCard 3.0, 30/11/2026), pulsante
+  "Scarica per la rubrica del telefono" in admin → Notifiche; ogni contatto finisce con "Club" per trovarli insieme.
+  L'elenco non va mai estratto dal server per altre vie (log, Action): contiene nomi e telefoni dei clienti.
   Informativa aggiornata (versione 2026-11-09) con l'endpoint push tra i dati tecnici.
   **Invito a schermo intero (15/11/2026)**: `InvitoNotifiche.jsx` compare in Home, sopra la tessera, a chi non ha
   le notifiche attive (su iPhone non installata: guida alla Home); "Non ora" lo rimanda di 24 h (localStorage).
