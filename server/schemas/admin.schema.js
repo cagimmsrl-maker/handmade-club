@@ -72,5 +72,9 @@ const notificaSchema = z.object({
 const smsMarketingSchema = z.object({
   testo: z.string().trim().min(10).max(200),
 });
+const smsProvaSchema = z.object({
+  testo: z.string().trim().min(10).max(200),
+  telefono: z.string().trim().min(9).max(20).regex(/^[+\d\s.-]+$/, 'Numero non valido'),
+});
 
-module.exports = { loginSchema, livelloSchema, convenzioneSchema, sedeSchema, parametriSchema, promozioneSchema, notificaSchema, smsMarketingSchema };
+module.exports = { loginSchema, livelloSchema, convenzioneSchema, sedeSchema, parametriSchema, promozioneSchema, notificaSchema, smsMarketingSchema, smsProvaSchema };

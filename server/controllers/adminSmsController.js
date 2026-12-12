@@ -73,4 +73,43 @@ async function invia(req, res, next) {
   }
 }
 
-module.exports = { anteprima, invia };
+// Prova: lo stesso SMS a UN numero scritto dall'admin (il suo, di solito),
+// per vedere come arriva prima di mandarlo a tutti. Al massimo 5 prove ogni
+// 10 minuti, in memoria: non deve diventare un modo per scrivere a chiunque.
+const MAX_PROVE = 5;
+const FINESTRA_PROVE_MS = 10 * 60 * 1000;
+let prove = [];
+
+async function prova(req, res, next) {
+  try {
+    const testo = String(req.body.testo || '').trim();
+    const { lunghezza, nonAmmessi } = smsService.analizzaTestoSms(testo);
+    if (nonAmmessi.length > 0) {
+      return res.status(400).json({ errore: `Togli questi caratteri, non entrano in un SMS normale: ${nonAmmessi.join(' ')}` });
+    }
+    if (lunghezza > MAX_CARATTERI) {
+      return res.status(400).json({ errore: `Il testo è di ${lunghezza} caratteri: il massimo è ${MAX_CARATTERI}.` });
+    }
+    const numero = smsService.numeroPerSkebby(req.body.telefono);
+    if (!/^\+39\d{9,10}$/.test(numero)) {
+      return res.status(400).json({ errore: 'Scrivi un numero di cellulare italiano, es. 333 1234567.' });
+    }
+    prove = prove.filter((q) => Date.now() - q < FINESTRA_PROVE_MS);
+    if (prove.length >= MAX_PROVE) {
+      return res.status(429).json({ errore: 'Troppe prove ravvicinate: riprova tra qualche minuto.' });
+    }
+    prove.push(Date.now());
+    try {
+      await smsService.inviaMolti([numero], testo);
+      console.log(`[sms-marketing] prova inviata (${lunghezza} caratteri)`);
+      res.json({ ok: true });
+    } catch (err) {
+      console.error(`[sms-marketing] prova non riuscita: ${err.message}`);
+      res.status(502).json({ errore: 'Invio della prova non riuscito. Riprova tra qualche minuto.' });
+    }
+  } catch (err) {
+    next(err);
+  }
+}
+
+module.exports = { anteprima, invia, prova };

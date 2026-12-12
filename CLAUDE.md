@@ -270,7 +270,8 @@ si genera una chiave con la sede Pontani. In più, solo per lei:
   `adminSmsController`, `smsService.inviaMolti` a blocchi di 100). Solo clienti attivi con consenso marketing in corso,
   un SMS per numero (doppioni tolti), testo in un SMS solo: massimo 160 caratteri dell'alfabeto GSM, i caratteri fuori
   (emoji, "−", "È") si rifiutano perché raddoppiano il costo. Controllo del credito prima dell'invio, stesso testo non
-  rimandabile per 10 minuti (in memoria), nei log solo i conteggi. Nessuno storico in DB. Il mittente è un numero (alias
+  rimandabile per 10 minuti (in memoria), nei log solo i conteggi. Nessuno storico in DB. Prima dell'invio a tutti si può
+  mandare una prova a un numero scritto dall'admin (`POST /admin/sms-marketing/prova`, solo cellulari +39, max 5 ogni 10 minuti). Il mittente è un numero (alias
   non registrato): nel testo va scritto chi siete e come disiscriversi (`club.handmadecafe.it/profilo`).
   Informativa aggiornata (versione 2026-11-09) con l'endpoint push tra i dati tecnici.
   **Invito a schermo intero (15/11/2026)**: `InvitoNotifiche.jsx` compare in Home, sopra la tessera, a chi non ha

@@ -164,8 +164,22 @@ function InvioSms() {
   const [invio, setInvio] = useState(false)
   const [esito, setEsito] = useState('')
   const [errore, setErrore] = useState('')
+  const [numeroProva, setNumeroProva] = useState('')
+  const [invioProva, setInvioProva] = useState(false)
 
   useEffect(() => { api.get('/admin/sms-marketing').then(setInfo).catch(() => setInfo(null)) }, [])
+
+  async function mandaProva() {
+    setErrore(''); setEsito('')
+    setInvioProva(true)
+    try {
+      await api.post('/admin/sms-marketing/prova', { testo: testo.trim(), telefono: numeroProva.trim() })
+      setEsito(`Prova inviata al ${numeroProva.trim()}: dovrebbe arrivare in meno di un minuto. Il testo è rimasto qui sotto, pronto per l'invio a tutti.`)
+    } catch (err) {
+      setErrore(err.message)
+    }
+    setInvioProva(false)
+  }
 
   const max = info?.maxCaratteri ?? 160
   const lunghezza = testo.trim().length
@@ -205,6 +219,17 @@ function InvioSms() {
             {' · '}
             <button type="button" className="link-testo" onClick={() => setTesto(TESTO_SMS_ESEMPIO)}>Usa il testo della promo di Natale</button>
           </p>
+        </div>
+        <div className="campo">
+          <label htmlFor="sms-prova">Prima manda una prova a questo numero (facoltativo)</label>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <input id="sms-prova" type="tel" inputMode="tel" placeholder="es. 333 1234567" value={numeroProva}
+              onChange={(e) => setNumeroProva(e.target.value)} style={{ flex: '1 1 180px' }} />
+            <button type="button" className="btn btn-secondario" onClick={mandaProva}
+              disabled={invioProva || troppo || lunghezza < 10 || numeroProva.trim().length < 9 || (info && !info.attivo)}>
+              {invioProva ? 'Invio…' : 'Manda la prova'}
+            </button>
+          </div>
         </div>
         <p className="testo-secondario">
           {info ? <>Destinatari: <strong>{info.destinatari}</strong> clienti{info.credito != null && <> · credito: <strong>{info.credito}</strong> SMS</>}.</> : 'Calcolo destinatari…'}

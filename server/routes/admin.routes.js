@@ -24,6 +24,7 @@ const {
   promozioneSchema,
   notificaSchema,
   smsMarketingSchema,
+  smsProvaSchema,
 } = require('../schemas/admin.schema');
 
 const router = express.Router();
@@ -86,6 +87,7 @@ router.get('/notifiche/destinatari', pushController.contaAdmin);
 router.post('/notifiche', validate(notificaSchema), pushController.inviaAdmin);
 router.get('/sms-marketing', adminSmsController.anteprima);
 router.post('/sms-marketing', validate(smsMarketingSchema), adminSmsController.invia);
+router.post('/sms-marketing/prova', validate(smsProvaSchema), adminSmsController.prova);
 
 router.get('/tgs/sincronizzazione', tgsController.riepilogoAdmin);
 router.post('/tgs/sincronizzazione/:clienteId/riprova', tgsController.riprovaAdmin);
