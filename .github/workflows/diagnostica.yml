@@ -17,58 +17,29 @@ jobs:
           echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-      - uses: actions/checkout@v4
-
-      - name: Promo di Natale -50% - crea la promo, la carica sulle tessere, aggiorna il testo di iscrizione
+      - name: Tessere e sessioni - chi rischia di essere rimasto fuori (sola lettura, nessun dato personale)
         run: |
-          scp -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
-            .github/materiali/promo-natale.jpg "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/tmp/promo-natale.jpg"
           cat > /tmp/cmd.sh <<'SCRIPT'
           set -e
-          cd /var/www/handmade-club/server
-          UP=$(grep -E '^UPLOADS_DIR=' .env | cut -d= -f2- || true); [ -z "$UP" ] && UP=/var/www/handmade-club/uploads
-          mkdir -p "$UP/promozioni"
-          GIA=$(sudo -u postgres psql -d handmade_clienti -At -c "SELECT COUNT(*) FROM promozioni WHERE titolo = 'Natale da Handmade: aperitivo a −50%'")
-          if [ "$GIA" = "0" ]; then
-            NOME=$(openssl rand -hex 12).jpg
-            install -m 644 /tmp/promo-natale.jpg "$UP/promozioni/$NOME"
-            chown --reference="$UP" "$UP/promozioni/$NOME" || true
-            sudo -u postgres psql -d handmade_clienti -v ON_ERROR_STOP=1 -v img="$NOME" -At <<'SQL'
-          BEGIN;
-          INSERT INTO promozioni (titolo, descrizione, tipo, valore, prodotto, valido_dal, valido_al, ora_inizio, ora_fine,
-                                  target_sede_id, usi_per_cliente, stato, pubblicata_il, automatica, immagine)
-          VALUES ('Natale da Handmade: aperitivo a −50%',
-                  'Per tutte le feste, aperitivo a metà prezzo: −50% su food serale e cocktail selezionati, dalle 18:00 alla chiusura, da Handmade Café Fiano Romano. Mostra la tessera in cassa.',
-                  'sconto_percentuale', 50, 'Food serale e cocktail selezionati', '2026-12-12', '2027-01-06', '18:00', '04:00',
-                  (SELECT id FROM sedi WHERE nome ILIKE '%fiano%' ORDER BY id LIMIT 1), NULL, 'pubblicata', now(), true, :'img');
-          INSERT INTO promozioni_clienti (promozione_id, cliente_id)
-          SELECT p.id, c.id FROM promozioni p
-            JOIN clienti c ON c.stato = 'attivo'
-            JOIN tessere t ON t.cliente_id = c.id AND t.stato = 'attiva'
-           WHERE p.titolo = 'Natale da Handmade: aperitivo a −50%' AND p.automatica AND p.stato = 'pubblicata'
-          ON CONFLICT (promozione_id, cliente_id) DO NOTHING;
-          COMMIT;
+          sudo -u postgres psql -d handmade_clienti -At -F ' | ' <<'SQL'
+          \echo === TESSERE ATTIVE: fatte prima del 20/11 (sessione vecchia da 30 giorni) | dal 20/11 in poi (gia perenni) ===
+          SELECT COUNT(*) FILTER (WHERE c.created_at < '2026-11-19 23:37+01'), COUNT(*) FILTER (WHERE c.created_at >= '2026-11-19 23:37+01') FROM clienti c JOIN tessere t ON t.cliente_id=c.id AND t.stato='attiva' WHERE c.stato='attivo';
+          \echo === TESSERE NON ATTIVE (bloccate o cancellate) ===
+          SELECT c.stato, t.stato, COUNT(*) FROM clienti c LEFT JOIN tessere t ON t.cliente_id=c.id GROUP BY 1,2;
+          \echo === CODICE DI RINNOVO: scadenza impostata ===
           SQL
-          else
-            echo "promo gia presente: non la ricreo"
-          fi
-          rm -f /tmp/promo-natale.jpg
-          cp -p .env ".env.bak_$(date +%F_%H%M%S)"
-          sed -i '/^OFFERTA_BENVENUTO_TITOLO=/d;/^OFFERTA_BENVENUTO_TESTO=/d' .env
-          printf '%s\n' 'OFFERTA_BENVENUTO_TITOLO=Per tutte le feste, aperitivo a −50%' >> .env
-          printf '%s\n' 'OFFERTA_BENVENUTO_TESTO=Dalle 18:00 alla chiusura, −50% su food serale e cocktail selezionati a Fiano Romano. Lo sconto è già sulla tua tessera: mostrala in cassa. Attiva le notifiche per non perdere le prossime offerte.' >> .env
-          pm2 restart handmade-club --update-env >/dev/null
-          sleep 3
-          echo "=== PROMO: id | titolo | valore | dal | al | ore | sede | automatica | immagine | caricate ==="
-          sudo -u postgres psql -d handmade_clienti -At -F ' | ' -c "SELECT p.id, p.titolo, p.valore, p.valido_dal, p.valido_al, p.ora_inizio||'-'||p.ora_fine, COALESCE((SELECT nome FROM sedi WHERE id=p.target_sede_id),'TUTTE'), p.automatica, p.immagine IS NOT NULL, (SELECT COUNT(*) FROM promozioni_clienti pc WHERE pc.promozione_id=p.id) FROM promozioni p WHERE p.stato='pubblicata' AND p.valido_al >= current_date"
-          echo "=== TESSERE ATTIVE ==="
-          sudo -u postgres psql -d handmade_clienti -At -c "SELECT COUNT(*) FROM clienti c JOIN tessere t ON t.cliente_id=c.id AND t.stato='attiva' WHERE c.stato='attivo'"
-          echo "=== OFFERTA IN ISCRIZIONE ==="
-          curl -s http://127.0.0.1:3002/api/auth/offerta; echo
-          echo "=== FOTO ==="
-          IMG=$(sudo -u postgres psql -d handmade_clienti -At -c "SELECT immagine FROM promozioni WHERE titolo = 'Natale da Handmade: aperitivo a −50%'")
-          curl -s -o /dev/null -w 'foto %{http_code} %{size_download} byte\n' "https://club.handmadecafe.it/uploads/promozioni/$IMG"
-          curl -s -o /dev/null -w 'salute %{http_code}\n' http://127.0.0.1:3002/api/salute
+          grep -E '^CODICE_RINNOVO_FINO_AL=' /var/www/handmade-club/server/.env || echo "nessuna scadenza"
+          grep -cE '^CODICE_RINNOVO=[0-9]{6}$' /var/www/handmade-club/server/.env | sed 's/^/codice presente (1=si): /'
+          echo "=== DAL 20/11: tentativi di RICREARE una tessera con un numero gia iscritto (409) per giorno ==="
+          (zcat -f /var/log/nginx/*access* 2>/dev/null) | grep 'POST /api/auth/registra' | awk '$9==409 {print substr($4,2,6)}' | sort -k1.4,1.6M -k1.1,1.2n | uniq -c | tail -25
+          echo "=== RIENTRI CON CODICE (verifica-otp) per giorno ed esito ==="
+          (zcat -f /var/log/nginx/*access* 2>/dev/null) | grep 'POST /api/auth/verifica-otp' | awk '{print substr($4,2,6), $9}' | sort -k1.4,1.6M -k1.1,1.2n | uniq -c | tail -20
+          echo "=== RICHIESTE SMS DI RIENTRO (richiedi-otp) per giorno ed esito ==="
+          (zcat -f /var/log/nginx/*access* 2>/dev/null) | grep 'POST /api/auth/richiedi-otp' | awk '{print substr($4,2,6), $9}' | sort -k1.4,1.6M -k1.1,1.2n | uniq -c | tail -20
+          echo "=== APP APERTA CON SESSIONE VALIDA (me 200) e SENZA SESSIONE (me 401) per giorno ==="
+          (zcat -f /var/log/nginx/*access* 2>/dev/null) | grep 'GET /api/cliente/me' | awk '{print substr($4,2,6), $9}' | sort -k1.4,1.6M -k1.1,1.2n | uniq -c | tail -40
+          echo "=== primo giorno presente nei log ==="
+          (zcat -f /var/log/nginx/*access* 2>/dev/null) | awk '{print substr($4,2,6)}' | sort -k1.4,1.6M -k1.1,1.2n | head -1
           SCRIPT
           ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
             "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" 'bash -s' < /tmp/cmd.sh
