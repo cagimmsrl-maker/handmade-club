@@ -17,60 +17,41 @@ jobs:
           echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-      - name: Skebby - esito di consegna degli SMS recenti (sola lettura, numeri mascherati)
+      - name: Riaccende la verifica del numero (.env con copia di sicurezza) e guarda gli SMS partiti dopo la correzione
         run: |
           cat > /tmp/cmd.sh <<'SCRIPT'
           set -e
           cd /var/www/handmade-club/server
-          cat > /tmp/skebby-stato.js <<'JS'
+          echo "prima: $(grep -E '^VERIFICA_NUMERO_ATTIVA=' .env || echo 'non impostata (vale true)')"
+          cp -p .env ".env.bak_$(date +%F_%H%M%S)"
+          sed -i '/^VERIFICA_NUMERO_ATTIVA=/d' .env
+          printf '%s\n' 'VERIFICA_NUMERO_ATTIVA=true' >> .env
+          pm2 restart handmade-club --update-env >/dev/null
+          sleep 3
+          echo "dopo: $(grep -E '^VERIFICA_NUMERO_ATTIVA=' .env)"
+          curl -s -o /dev/null -w 'salute %{http_code}\n' http://127.0.0.1:3002/api/salute
+          grep -c "startsWith('+') ? s" services/smsService.js | sed 's/^/correzione del + presente nel codice in produzione (1=si): /'
+          cat > ./_skebby-stato.tmp.js <<'JS'
           require('dotenv').config();
           const B = 'https://api.skebby.it/API/v1.0/REST';
-          const maschera = (n) => { const c = String(n || '').replace(/\D/g, ''); return c.length > 7 ? `${c.slice(0, 5)}*****${c.slice(-2)}` : '***'; };
           (async () => {
-            const u = process.env.SKEBBY_USER, p = process.env.SKEBBY_PASSWORD;
-            if (!u || !p) { console.log('credenziali Skebby mancanti'); return; }
-            const l = await fetch(`${B}/login?username=${encodeURIComponent(u)}&password=${encodeURIComponent(p)}`);
-            if (!l.ok) { console.log('login fallito', l.status); return; }
+            const l = await fetch(`${B}/login?username=${encodeURIComponent(process.env.SKEBBY_USER)}&password=${encodeURIComponent(process.env.SKEBBY_PASSWORD)}`);
             const [userKey, sessionKey] = (await l.text()).split(';');
             const h = { 'Content-Type': 'application/json', user_key: userKey, Session_key: sessionKey };
-            console.log('provider:', process.env.SMS_PROVIDER, '| tipo:', process.env.SKEBBY_MESSAGE_TYPE || 'GP', '| mittente impostato:', process.env.SKEBBY_SENDER ? 'si' : 'no');
-            const st = await fetch(`${B}/status`, { headers: h });
-            if (st.ok) { const s = await st.json(); console.log('credito:', JSON.stringify((s.sms || []).map((x) => ({ tipo: x.type, sms: x.quantity })))); }
-            const r = await fetch(`${B}/smshistory?from=20261115000000&pageSize=100`, { headers: h });
+            const r = await fetch(`${B}/smshistory?from=20261212000000&pageSize=50`, { headers: h });
             const lista = (await r.json()).smshistory || [];
-            // 1) come sono scritti i destinatari negli invii falliti (solo forma, niente numero)
-            const forme = {}; let mio = null;
+            console.log('SMS di oggi:', lista.length);
             for (const s of lista) {
               const x = await fetch(`${B}/sms/${s.order_id}`, { headers: h });
               const j = x.ok ? await x.json() : {};
               for (const rec of (j.recipients || [])) {
-                const d = String(rec.destination || '');
-                const c = d.replace(/\D/g, '');
-                const forma = `${d.startsWith('+') ? '+' : ''}${c.slice(0, 4)}… (${c.length} cifre)`;
-                forme[forma] = (forme[forma] || 0) + 1;
-                if (String(s.create_time).startsWith('202611191107')) mio = c.slice(-10);
+                const c = String(rec.destination || '').replace(/\D/g, '');
+                console.log([String(s.create_time).slice(8, 12), `${c.slice(0, 4)}… (${c.length} cifre)`, rec.status, rec.delivery_date ? String(rec.delivery_date).slice(8, 14) : '-'].join(' | '));
               }
-            }
-            console.log('FORMA DEI DESTINATARI:', JSON.stringify(forme));
-            // 2) prova: stesso numero della richiesta del titolare del 19/11 11:07, scritto con il +
-            if (!mio) { console.log('numero di prova non trovato'); return; }
-            const invio = await fetch(`${B}/sms`, { method: 'POST', headers: h, body: JSON.stringify({
-              message_type: 'GP', message: 'Prova Handmade Club: se leggi questo SMS, i codici di accesso ora arrivano.',
-              recipient: [`+39${mio}`], returnCredits: false }) });
-            const ri = await invio.json().catch(() => ({}));
-            console.log('PROVA INVIATA a +39' + mio.slice(0, 3) + '*****' + mio.slice(-2), '| esito invio:', invio.status, ri.result, '| ordine', ri.order_id ? 'ok' : 'manca');
-            for (const attesa of [20, 30, 40]) {
-              await new Promise((ok) => setTimeout(ok, attesa * 1000));
-              const x = await fetch(`${B}/sms/${ri.order_id}`, { headers: h });
-              const j = x.ok ? await x.json() : {};
-              const rec = (j.recipients || [])[0] || {};
-              const c = String(rec.destination || '').replace(/\D/g, '');
-              console.log(`dopo ${attesa}s: stato ${rec.status} | consegna ${rec.delivery_date || '-'} | destinatario ${c.slice(0, 4)}… (${c.length} cifre)`);
-              if (rec.status === 'DLVRD') break;
             }
           })().catch((e) => console.log('errore:', e.message));
           JS
-          cp /tmp/skebby-stato.js ./_skebby-stato.tmp.js && node ./_skebby-stato.tmp.js; rm -f ./_skebby-stato.tmp.js /tmp/skebby-stato.js
+          node ./_skebby-stato.tmp.js; rm -f ./_skebby-stato.tmp.js
           SCRIPT
           ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
             "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" 'bash -s' < /tmp/cmd.sh
