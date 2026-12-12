@@ -37,22 +37,37 @@ jobs:
             const st = await fetch(`${B}/status`, { headers: h });
             if (st.ok) { const s = await st.json(); console.log('credito:', JSON.stringify((s.sms || []).map((x) => ({ tipo: x.type, sms: x.quantity })))); }
             const r = await fetch(`${B}/smshistory?from=20261115000000&pageSize=100`, { headers: h });
-            if (!r.ok) { console.log('storico fallito', r.status, (await r.text()).slice(0, 200)); return; }
-            const d = await r.json();
-            const lista = d.smshistory || [];
-            console.log('SMS inviati dal 15/11:', lista.length);
-            const conteggio = {};
+            const lista = (await r.json()).smshistory || [];
+            // 1) come sono scritti i destinatari negli invii falliti (solo forma, niente numero)
+            const forme = {}; let mio = null;
             for (const s of lista) {
               const x = await fetch(`${B}/sms/${s.order_id}`, { headers: h });
               const j = x.ok ? await x.json() : {};
               for (const rec of (j.recipients || [])) {
-                const stato = rec.status;
-                conteggio[stato] = (conteggio[stato] || 0) + 1;
-                console.log([String(s.create_time).slice(0, 12), s.message_type, maschera(rec.destination), stato, rec.delivery_date || '-'].join(' | '));
+                const d = String(rec.destination || '');
+                const c = d.replace(/\D/g, '');
+                const forma = `${d.startsWith('+') ? '+' : ''}${c.slice(0, 4)}… (${c.length} cifre)`;
+                forme[forma] = (forme[forma] || 0) + 1;
+                if (String(s.create_time).startsWith('202611191107')) mio = c.slice(-10);
               }
-              if (!x.ok) console.log(String(s.create_time).slice(0, 12), 'dettaglio non disponibile', x.status);
             }
-            console.log('RIEPILOGO:', JSON.stringify(conteggio));
+            console.log('FORMA DEI DESTINATARI:', JSON.stringify(forme));
+            // 2) prova: stesso numero della richiesta del titolare del 19/11 11:07, scritto con il +
+            if (!mio) { console.log('numero di prova non trovato'); return; }
+            const invio = await fetch(`${B}/sms`, { method: 'POST', headers: h, body: JSON.stringify({
+              message_type: 'GP', message: 'Prova Handmade Club: se leggi questo SMS, i codici di accesso ora arrivano.',
+              recipient: [`+39${mio}`], returnCredits: false }) });
+            const ri = await invio.json().catch(() => ({}));
+            console.log('PROVA INVIATA a +39' + mio.slice(0, 3) + '*****' + mio.slice(-2), '| esito invio:', invio.status, ri.result, '| ordine', ri.order_id ? 'ok' : 'manca');
+            for (const attesa of [20, 30, 40]) {
+              await new Promise((ok) => setTimeout(ok, attesa * 1000));
+              const x = await fetch(`${B}/sms/${ri.order_id}`, { headers: h });
+              const j = x.ok ? await x.json() : {};
+              const rec = (j.recipients || [])[0] || {};
+              const c = String(rec.destination || '').replace(/\D/g, '');
+              console.log(`dopo ${attesa}s: stato ${rec.status} | consegna ${rec.delivery_date || '-'} | destinatario ${c.slice(0, 4)}… (${c.length} cifre)`);
+              if (rec.status === 'DLVRD') break;
+            }
           })().catch((e) => console.log('errore:', e.message));
           JS
           cp /tmp/skebby-stato.js ./_skebby-stato.tmp.js && node ./_skebby-stato.tmp.js; rm -f ./_skebby-stato.tmp.js /tmp/skebby-stato.js
