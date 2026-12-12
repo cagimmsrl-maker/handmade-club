@@ -17,43 +17,14 @@ jobs:
           echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-      - name: SMS di oggi - cosa ha fatto il pannello e cosa dice Skebby (sola lettura, numeri mascherati)
+      - name: Promo di Natale - scadenza al 31/12/2026 (decisa dal titolare)
         run: |
           cat > /tmp/cmd.sh <<'SCRIPT'
           set -e
-          cd /var/www/handmade-club/server
-          echo "=== ORA DEL SERVER ==="; date '+%d/%m %H:%M:%S'
-          echo "=== RICHIESTE AL PANNELLO SMS (nginx): ora | percorso | esito ==="
-          (zcat -f /var/log/nginx/*access* 2>/dev/null) | grep '12/Dec/2026' | grep 'sms-marketing' | awk '{print substr($4,14,8), $6, $7, $9}' | tail -30
-          echo "=== LOG DELL'APP (sms) ==="
-          cat /root/.pm2/logs/handmade-club-out*.log 2>/dev/null | grep -E "sms-marketing|SMS skebby|SMS console" | tail -15 | sed -E 's/[0-9]{7,}/#######/g'
-          echo "=== ERRORI DELL'APP (ultimi) ==="
-          cat /root/.pm2/logs/handmade-club-error*.log 2>/dev/null | grep -iE "sms|skebby" | tail -10 | sed -E 's/[0-9]{7,}/#######/g' | cut -c1-240
-          echo "=== IMPOSTAZIONI (non segrete) ==="
-          grep -E '^(SMS_PROVIDER|SKEBBY_MESSAGE_TYPE)=' .env; grep -cE '^SKEBBY_SENDER=.+' .env | sed 's/^/mittente impostato (1=si): /'
-          cat > ./_skebby-stato.tmp.js <<'JS'
-          require('dotenv').config();
-          const B = 'https://api.skebby.it/API/v1.0/REST';
-          (async () => {
-            const l = await fetch(`${B}/login?username=${encodeURIComponent(process.env.SKEBBY_USER)}&password=${encodeURIComponent(process.env.SKEBBY_PASSWORD)}`);
-            const [userKey, sessionKey] = (await l.text()).split(';');
-            const h = { 'Content-Type': 'application/json', user_key: userKey, Session_key: sessionKey };
-            const st = await fetch(`${B}/status`, { headers: h });
-            if (st.ok) { const s = await st.json(); console.log('credito GP:', ((s.sms || []).find((x) => x.type === 'GP') || {}).quantity); }
-            const r = await fetch(`${B}/smshistory?from=20261212000000&pageSize=50`, { headers: h });
-            const lista = (await r.json()).smshistory || [];
-            console.log('=== SKEBBY: SMS di oggi:', lista.length, '=== ora invio | tipo | destinatario | stato | ora consegna');
-            for (const s of lista) {
-              const x = await fetch(`${B}/sms/${s.order_id}`, { headers: h });
-              const j = x.ok ? await x.json() : {};
-              for (const rec of (j.recipients || [])) {
-                const c = String(rec.destination || '').replace(/\D/g, '');
-                console.log([String(s.create_time).slice(8, 14), s.message_type, `${c.slice(0, 5)}*****${c.slice(-2)} (${c.length} cifre)`, rec.status, rec.delivery_date ? String(rec.delivery_date).slice(8, 14) : '-'].join(' | '));
-              }
-            }
-          })().catch((e) => console.log('errore:', e.message));
-          JS
-          node ./_skebby-stato.tmp.js; rm -f ./_skebby-stato.tmp.js
+          sudo -u postgres psql -d handmade_clienti -v ON_ERROR_STOP=1 -At -F ' | ' <<'SQL'
+          UPDATE promozioni SET valido_al = '2026-12-31' WHERE id = 5 AND titolo = 'Natale da Handmade: aperitivo a −50%' AND valido_al = '2027-01-06';
+          SELECT id, titolo, valido_dal, valido_al, stato, (SELECT COUNT(*) FROM promozioni_clienti pc WHERE pc.promozione_id = promozioni.id) FROM promozioni WHERE id = 5;
+          SQL
           SCRIPT
           ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
             "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" 'bash -s' < /tmp/cmd.sh
