@@ -183,7 +183,8 @@ processo PM2 separato, sottodominio separato. Non toccare mai il database o i fi
   Home ha storage separato da Safari, quindi il canale si perde se la tessera nasce dentro l'app installata.
 - **Anteprima del link (Open Graph, 15/11/2026).** I tag `og:*`/`twitter:*` stanno in `client/index.html`
   (statici: Nginx serve lo stesso file per ogni percorso e i crawler non eseguono JS), immagine
-  `client/public/og/tessera.jpg` (1200×630). Quando cambia l'offerta: aggiornare testo e immagine, deploy,
+  `client/public/og/natale.jpg` (1200×630; dal 12/12/2026 promo di Natale −50% aperitivo, promo id 5 valida fino al 6/1/2027,
+  già attiva in TGS per tutte le card; `tessera.jpg` è la vecchia del −15%). Immagine nuova = nome file nuovo. Quando cambia l'offerta: aggiornare testo e immagine, deploy,
   poi "Scrape Again" su developers.facebook.com/tools/debug per svuotare la cache di Facebook/WhatsApp.
 - Tessera in Apple/Google Wallet: in agenda (serve l'account sviluppatore Apple).
 
