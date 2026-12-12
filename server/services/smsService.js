@@ -107,18 +107,30 @@ const providers = {
       let inviati = 0;
       for (let i = 0; i < telefoni.length; i += 100) {
         const blocco = telefoni.slice(i, i + 100).map(numeroPerSkebby);
-        const { userKey, sessionKey } = await this.sessioneValida();
-        const r = await fetch(`${SKEBBY_BASE}/sms`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', user_key: userKey, Session_key: sessionKey },
-          body: JSON.stringify({
-            message_type: process.env.SKEBBY_MESSAGE_TYPE || 'GP',
-            message: testo,
-            recipient: blocco,
-            sender: process.env.SKEBBY_SENDER || undefined,
-            returnCredits: false,
-          }),
+        const corpo = JSON.stringify({
+          message_type: process.env.SKEBBY_MESSAGE_TYPE || 'GP',
+          message: testo,
+          recipient: blocco,
+          sender: process.env.SKEBBY_SENDER || undefined,
+          returnCredits: false,
         });
+        const manda = async () => {
+          const { userKey, sessionKey } = await this.sessioneValida();
+          return fetch(`${SKEBBY_BASE}/sms`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', user_key: userKey, Session_key: sessionKey },
+            body: corpo,
+          });
+        };
+        let r = await manda();
+        // 401 = la sessione Skebby è scaduta prima dei nostri 60 minuti (scade
+        // anche per inattività): nuovo login e si riprova UNA volta. Con 401
+        // Skebby non ha preso in carico niente, quindi non c'è doppio invio.
+        // (12/12/2026: senza questo, le prime prove dal pannello fallivano tutte.)
+        if (r.status === 401) {
+          this.sessione = null;
+          r = await manda();
+        }
         const dati = await r.json().catch(() => ({}));
         if (!r.ok || dati.result !== 'OK') {
           const e = new Error(`invio Skebby fallito dopo ${inviati} SMS: HTTP ${r.status} ${dati.result || ''}`);
@@ -131,8 +143,12 @@ const providers = {
     },
 
     async credito() {
-      const { userKey, sessionKey } = await this.sessioneValida();
-      const r = await fetch(`${SKEBBY_BASE}/status`, { headers: { user_key: userKey, Session_key: sessionKey } });
+      const chiedi = async () => {
+        const { userKey, sessionKey } = await this.sessioneValida();
+        return fetch(`${SKEBBY_BASE}/status`, { headers: { user_key: userKey, Session_key: sessionKey } });
+      };
+      let r = await chiedi();
+      if (r.status === 401) { this.sessione = null; r = await chiedi(); }
       if (!r.ok) return null;
       const dati = await r.json().catch(() => ({}));
       const tipo = process.env.SKEBBY_MESSAGE_TYPE || 'GP';
