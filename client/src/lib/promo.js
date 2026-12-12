@@ -4,7 +4,12 @@ const GIORNI = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab']
 
 export function etichettaTipo(p) {
   switch (p.tipo) {
-    case 'sconto_percentuale': return `-${formatNumero(p.valore)}% sullo scontrino`
+    // Se la promo indica su cosa vale (campo "prodotto"), lo sconto non è su
+    // tutto lo scontrino: si scrive su cosa, così non nasce la discussione in cassa.
+    case 'sconto_percentuale':
+      return p.prodotto
+        ? `-${formatNumero(p.valore)}% su ${p.prodotto.charAt(0).toLowerCase()}${p.prodotto.slice(1)}`
+        : `-${formatNumero(p.valore)}% sullo scontrino`
     case 'prezzo_fisso': return `${p.prodotto} a € ${formatNumero(p.valore)}`
     case 'omaggio': return `${p.prodotto} in omaggio`
     default: return null
@@ -19,7 +24,12 @@ export function etichettaValidita(p) {
   if (p.giorniSettimana && p.giorniSettimana.length > 0 && p.giorniSettimana.length < 7) {
     parti.push(p.giorniSettimana.map((g) => GIORNI[g]).join(', '))
   }
-  if (p.oraInizio && p.oraFine) parti.push(`${p.oraInizio}–${p.oraFine}`)
+  // Fascia che scavalca la mezzanotte e finisce nelle prime ore (es. 18:00–04:00):
+  // per il cliente è "fino alla chiusura", l'ora esatta non gli dice niente.
+  if (p.oraInizio && p.oraFine) {
+    const finoAChiusura = p.oraFine < p.oraInizio && p.oraFine <= '06:00'
+    parti.push(finoAChiusura ? `dalle ${p.oraInizio} alla chiusura` : `${p.oraInizio}–${p.oraFine}`)
+  }
   if (p.sedeNome) parti.push(`solo ${p.sedeNome}`)
   return parti.join(' · ')
 }
