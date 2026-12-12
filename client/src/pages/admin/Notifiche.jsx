@@ -112,6 +112,8 @@ export default function Notifiche() {
         </form>
       </div>
 
+      <InvioSms />
+
       <div className="card">
         <h2>Contatti per WhatsApp / SMS</h2>
         <p className="testo-secondario">
@@ -149,5 +151,70 @@ export default function Notifiche() {
         )}
       </div>
     </>
+  )
+}
+
+// SMS ai clienti con consenso marketing (12/12/2026). Il server ricontrolla
+// tutto: consenso al momento dell'invio, lunghezza, caratteri, credito.
+const TESTO_SMS_ESEMPIO = 'Handmade Cafe Fiano Romano: per tutte le feste aperitivo a -50% dalle 18 con la tessera Handmade Club. Ti aspettiamo! Stop SMS: club.handmadecafe.it/profilo'
+
+function InvioSms() {
+  const [info, setInfo] = useState(null)
+  const [testo, setTesto] = useState('')
+  const [invio, setInvio] = useState(false)
+  const [esito, setEsito] = useState('')
+  const [errore, setErrore] = useState('')
+
+  useEffect(() => { api.get('/admin/sms-marketing').then(setInfo).catch(() => setInfo(null)) }, [])
+
+  const max = info?.maxCaratteri ?? 160
+  const lunghezza = testo.trim().length
+  const troppo = lunghezza > max
+
+  async function invia(e) {
+    e.preventDefault()
+    setErrore(''); setEsito('')
+    if (!info || info.destinatari === 0) { setErrore('Nessun cliente con consenso marketing.'); return }
+    if (!window.confirm(`Inviare questo SMS a ${info.destinatari} clienti? Costa ${info.destinatari} SMS e non si può annullare.`)) return
+    setInvio(true)
+    try {
+      const r = await api.post('/admin/sms-marketing', { testo: testo.trim() })
+      setEsito(`SMS partito verso ${r.inviati} clienti. La consegna richiede di solito meno di un minuto.`)
+      setTesto('')
+      api.get('/admin/sms-marketing').then(setInfo).catch(() => {})
+    } catch (err) {
+      setErrore(err.message)
+    }
+    setInvio(false)
+  }
+
+  return (
+    <div className="card">
+      <h2>SMS ai clienti</h2>
+      <p className="testo-secondario">
+        Un SMS uguale per tutti i clienti che hanno dato il <strong>consenso marketing</strong>. Scrivi chi siete (il mittente è un numero, non il nome
+        del locale) e come smettere di riceverli. Niente emoji né lettere maiuscole accentate: l'SMS costerebbe il doppio.
+      </p>
+      {info && !info.attivo && <p className="messaggio-errore">L'invio di SMS non è attivo su questo server.</p>}
+      <form onSubmit={invia}>
+        <div className="campo">
+          <label htmlFor="sms-testo">Testo (massimo {max} caratteri)</label>
+          <textarea id="sms-testo" rows={4} value={testo} onChange={(e) => setTesto(e.target.value)} required />
+          <p className="testo-secondario" style={{ marginTop: 4, color: troppo ? 'var(--errore, #b3261e)' : undefined }}>
+            {lunghezza} / {max} caratteri{troppo ? ': troppo lungo, accorcialo' : ''}
+            {' · '}
+            <button type="button" className="link-testo" onClick={() => setTesto(TESTO_SMS_ESEMPIO)}>Usa il testo della promo di Natale</button>
+          </p>
+        </div>
+        <p className="testo-secondario">
+          {info ? <>Destinatari: <strong>{info.destinatari}</strong> clienti{info.credito != null && <> · credito: <strong>{info.credito}</strong> SMS</>}.</> : 'Calcolo destinatari…'}
+        </p>
+        {errore && <p className="messaggio-errore">{errore}</p>}
+        {esito && <p className="messaggio-successo">{esito}</p>}
+        <button className="btn btn-primario" type="submit" disabled={invio || troppo || lunghezza < 10 || (info && !info.attivo)}>
+          {invio ? 'Invio in corso…' : 'Invia SMS'}
+        </button>
+      </form>
+    </div>
   )
 }

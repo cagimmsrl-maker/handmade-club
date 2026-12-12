@@ -41,6 +41,11 @@ function testoOtp(codice) {
 
 const providers = {
   console: {
+    async inviaMolti(telefoni, testo) {
+      console.log(`[SMS console] comunicazione a ${telefoni.length} numeri: ${testo}`);
+      return telefoni.length;
+    },
+    async credito() { return null; },
     async inviaOtp(telefono, codice) {
       console.log(`[SMS console a ${mascheraNumero(telefono)}] ${testoOtp(codice)}`);
       // Solo per sviluppo: il codice in chiaro serve a chi fa i test senza SMS.
@@ -96,6 +101,45 @@ const providers = {
       return dati;
     },
 
+    // SMS uguale a molti destinatari (comunicazioni ai clienti con consenso
+    // marketing, 12/12/2026): una chiamata ogni 100 numeri.
+    async inviaMolti(telefoni, testo) {
+      let inviati = 0;
+      for (let i = 0; i < telefoni.length; i += 100) {
+        const blocco = telefoni.slice(i, i + 100).map(numeroPerSkebby);
+        const { userKey, sessionKey } = await this.sessioneValida();
+        const r = await fetch(`${SKEBBY_BASE}/sms`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', user_key: userKey, Session_key: sessionKey },
+          body: JSON.stringify({
+            message_type: process.env.SKEBBY_MESSAGE_TYPE || 'GP',
+            message: testo,
+            recipient: blocco,
+            sender: process.env.SKEBBY_SENDER || undefined,
+            returnCredits: false,
+          }),
+        });
+        const dati = await r.json().catch(() => ({}));
+        if (!r.ok || dati.result !== 'OK') {
+          const e = new Error(`invio Skebby fallito dopo ${inviati} SMS: HTTP ${r.status} ${dati.result || ''}`);
+          e.inviati = inviati;
+          throw e;
+        }
+        inviati += blocco.length;
+      }
+      return inviati;
+    },
+
+    async credito() {
+      const { userKey, sessionKey } = await this.sessioneValida();
+      const r = await fetch(`${SKEBBY_BASE}/status`, { headers: { user_key: userKey, Session_key: sessionKey } });
+      if (!r.ok) return null;
+      const dati = await r.json().catch(() => ({}));
+      const tipo = process.env.SKEBBY_MESSAGE_TYPE || 'GP';
+      const riga = (dati.sms || []).find((x) => x.type === tipo);
+      return riga ? Number(riga.quantity) : null;
+    },
+
     async inviaOtp(telefono, codice) {
       try {
         await this.invia(telefono, testoOtp(codice));
@@ -123,4 +167,27 @@ async function inviaOtp(telefono, codice) {
   await getProvider().inviaOtp(telefono, codice);
 }
 
-module.exports = { inviaOtp, numeroPerSkebby };
+// Un SMS singolo contiene 160 caratteri dell'alfabeto GSM. Un solo carattere
+// fuori (emoji, "−" tipografico, "È", virgolette curve…) lo fa passare a 70
+// caratteri e raddoppia o triplica il costo: quindi si rifiuta, non si accorcia.
+const GSM = '@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&\'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà';
+const GSM_DOPPI = '^{}\\[~]|€';
+function analizzaTestoSms(testo) {
+  let lunghezza = 0;
+  const nonAmmessi = [];
+  for (const c of String(testo)) {
+    if (GSM.includes(c)) lunghezza += 1;
+    else if (GSM_DOPPI.includes(c)) lunghezza += 2;
+    else if (!nonAmmessi.includes(c)) nonAmmessi.push(c);
+  }
+  return { lunghezza, nonAmmessi };
+}
+
+async function inviaMolti(telefoni, testo) {
+  return getProvider().inviaMolti(telefoni, testo);
+}
+async function creditoSms() {
+  try { return await getProvider().credito(); } catch { return null; }
+}
+
+module.exports = { inviaOtp, numeroPerSkebby, inviaMolti, creditoSms, analizzaTestoSms };

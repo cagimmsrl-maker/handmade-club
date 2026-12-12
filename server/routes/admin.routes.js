@@ -9,6 +9,7 @@ const adminClientiController = require('../controllers/adminClientiController');
 const adminPromozioniController = require('../controllers/adminPromozioniController');
 const tgsController = require('../controllers/tgsController');
 const pushController = require('../controllers/pushController');
+const adminSmsController = require('../controllers/adminSmsController');
 const authAdmin = require('../middleware/authAdmin');
 const validate = require('../middleware/validate');
 const multer = require('multer');
@@ -22,6 +23,7 @@ const {
   parametriSchema,
   promozioneSchema,
   notificaSchema,
+  smsMarketingSchema,
 } = require('../schemas/admin.schema');
 
 const router = express.Router();
@@ -82,6 +84,8 @@ router.get('/clienti/origini', adminClientiController.origini);
 router.get('/notifiche', pushController.riepilogoAdmin);
 router.get('/notifiche/destinatari', pushController.contaAdmin);
 router.post('/notifiche', validate(notificaSchema), pushController.inviaAdmin);
+router.get('/sms-marketing', adminSmsController.anteprima);
+router.post('/sms-marketing', validate(smsMarketingSchema), adminSmsController.invia);
 
 router.get('/tgs/sincronizzazione', tgsController.riepilogoAdmin);
 router.post('/tgs/sincronizzazione/:clienteId/riprova', tgsController.riprovaAdmin);

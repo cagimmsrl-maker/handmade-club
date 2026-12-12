@@ -266,6 +266,12 @@ si genera una chiave con la sede Pontani. In più, solo per lei:
   Stesso elenco in formato rubrica: `GET /admin/clienti/export-marketing.vcf` (vCard 3.0, 30/11/2026), pulsante
   "Scarica per la rubrica del telefono" in admin → Notifiche; ogni contatto finisce con "Club" per trovarli insieme.
   L'elenco non va mai estratto dal server per altre vie (log, Action): contiene nomi e telefoni dei clienti.
+  **SMS ai clienti dal pannello (12/12/2026)**: admin → Notifiche → "SMS ai clienti" (`GET`/`POST /admin/sms-marketing`,
+  `adminSmsController`, `smsService.inviaMolti` a blocchi di 100). Solo clienti attivi con consenso marketing in corso,
+  un SMS per numero (doppioni tolti), testo in un SMS solo: massimo 160 caratteri dell'alfabeto GSM, i caratteri fuori
+  (emoji, "−", "È") si rifiutano perché raddoppiano il costo. Controllo del credito prima dell'invio, stesso testo non
+  rimandabile per 10 minuti (in memoria), nei log solo i conteggi. Nessuno storico in DB. Il mittente è un numero (alias
+  non registrato): nel testo va scritto chi siete e come disiscriversi (`club.handmadecafe.it/profilo`).
   Informativa aggiornata (versione 2026-11-09) con l'endpoint push tra i dati tecnici.
   **Invito a schermo intero (15/11/2026)**: `InvitoNotifiche.jsx` compare in Home, sopra la tessera, a chi non ha
   le notifiche attive (su iPhone non installata: guida alla Home); "Non ora" lo rimanda di 24 h (localStorage).

@@ -69,4 +69,8 @@ const notificaSchema = z.object({
   sedeId: z.number().int().positive().optional().nullable(),
 });
 
-module.exports = { loginSchema, livelloSchema, convenzioneSchema, sedeSchema, parametriSchema, promozioneSchema, notificaSchema };
+const smsMarketingSchema = z.object({
+  testo: z.string().trim().min(10).max(200),
+});
+
+module.exports = { loginSchema, livelloSchema, convenzioneSchema, sedeSchema, parametriSchema, promozioneSchema, notificaSchema, smsMarketingSchema };
