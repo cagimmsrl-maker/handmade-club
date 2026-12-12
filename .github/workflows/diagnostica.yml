@@ -17,29 +17,45 @@ jobs:
           echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-      - name: Tessere e sessioni - chi rischia di essere rimasto fuori (sola lettura, nessun dato personale)
+      - name: Skebby - esito di consegna degli SMS recenti (sola lettura, numeri mascherati)
         run: |
           cat > /tmp/cmd.sh <<'SCRIPT'
           set -e
-          sudo -u postgres psql -d handmade_clienti -At -F ' | ' <<'SQL'
-          \echo === TESSERE ATTIVE: fatte prima del 20/11 (sessione vecchia da 30 giorni) | dal 20/11 in poi (gia perenni) ===
-          SELECT COUNT(*) FILTER (WHERE c.created_at < '2026-11-19 23:37+01'), COUNT(*) FILTER (WHERE c.created_at >= '2026-11-19 23:37+01') FROM clienti c JOIN tessere t ON t.cliente_id=c.id AND t.stato='attiva' WHERE c.stato='attivo';
-          \echo === TESSERE NON ATTIVE (bloccate o cancellate) ===
-          SELECT c.stato, t.stato, COUNT(*) FROM clienti c LEFT JOIN tessere t ON t.cliente_id=c.id GROUP BY 1,2;
-          \echo === CODICE DI RINNOVO: scadenza impostata ===
-          SQL
-          grep -E '^CODICE_RINNOVO_FINO_AL=' /var/www/handmade-club/server/.env || echo "nessuna scadenza"
-          grep -cE '^CODICE_RINNOVO=[0-9]{6}$' /var/www/handmade-club/server/.env | sed 's/^/codice presente (1=si): /'
-          echo "=== DAL 20/11: tentativi di RICREARE una tessera con un numero gia iscritto (409) per giorno ==="
-          (zcat -f /var/log/nginx/*access* 2>/dev/null) | grep 'POST /api/auth/registra' | awk '$9==409 {print substr($4,2,6)}' | sort -k1.4,1.6M -k1.1,1.2n | uniq -c | tail -25
-          echo "=== RIENTRI CON CODICE (verifica-otp) per giorno ed esito ==="
-          (zcat -f /var/log/nginx/*access* 2>/dev/null) | grep 'POST /api/auth/verifica-otp' | awk '{print substr($4,2,6), $9}' | sort -k1.4,1.6M -k1.1,1.2n | uniq -c | tail -20
-          echo "=== RICHIESTE SMS DI RIENTRO (richiedi-otp) per giorno ed esito ==="
-          (zcat -f /var/log/nginx/*access* 2>/dev/null) | grep 'POST /api/auth/richiedi-otp' | awk '{print substr($4,2,6), $9}' | sort -k1.4,1.6M -k1.1,1.2n | uniq -c | tail -20
-          echo "=== APP APERTA CON SESSIONE VALIDA (me 200) e SENZA SESSIONE (me 401) per giorno ==="
-          (zcat -f /var/log/nginx/*access* 2>/dev/null) | grep 'GET /api/cliente/me' | awk '{print substr($4,2,6), $9}' | sort -k1.4,1.6M -k1.1,1.2n | uniq -c | tail -40
-          echo "=== primo giorno presente nei log ==="
-          (zcat -f /var/log/nginx/*access* 2>/dev/null) | awk '{print substr($4,2,6)}' | sort -k1.4,1.6M -k1.1,1.2n | head -1
+          cd /var/www/handmade-club/server
+          cat > /tmp/skebby-stato.js <<'JS'
+          require('dotenv').config();
+          const B = 'https://api.skebby.it/API/v1.0/REST';
+          const maschera = (n) => { const c = String(n || '').replace(/\D/g, ''); return c.length > 7 ? `${c.slice(0, 5)}*****${c.slice(-2)}` : '***'; };
+          (async () => {
+            const u = process.env.SKEBBY_USER, p = process.env.SKEBBY_PASSWORD;
+            if (!u || !p) { console.log('credenziali Skebby mancanti'); return; }
+            const l = await fetch(`${B}/login?username=${encodeURIComponent(u)}&password=${encodeURIComponent(p)}`);
+            if (!l.ok) { console.log('login fallito', l.status); return; }
+            const [userKey, sessionKey] = (await l.text()).split(';');
+            const h = { 'Content-Type': 'application/json', user_key: userKey, Session_key: sessionKey };
+            console.log('provider:', process.env.SMS_PROVIDER, '| tipo:', process.env.SKEBBY_MESSAGE_TYPE || 'GP', '| mittente impostato:', process.env.SKEBBY_SENDER ? 'si' : 'no');
+            const st = await fetch(`${B}/status`, { headers: h });
+            if (st.ok) { const s = await st.json(); console.log('credito:', JSON.stringify((s.sms || []).map((x) => ({ tipo: x.type, sms: x.quantity })))); }
+            const r = await fetch(`${B}/smshistory?from=20261115000000&pageSize=100`, { headers: h });
+            if (!r.ok) { console.log('storico fallito', r.status, (await r.text()).slice(0, 200)); return; }
+            const d = await r.json();
+            const lista = d.smshistory || [];
+            console.log('SMS inviati dal 15/11:', lista.length);
+            const conteggio = {};
+            for (const s of lista) {
+              const x = await fetch(`${B}/sms/${s.order_id}`, { headers: h });
+              const j = x.ok ? await x.json() : {};
+              for (const rec of (j.recipients || [])) {
+                const stato = rec.status;
+                conteggio[stato] = (conteggio[stato] || 0) + 1;
+                console.log([String(s.create_time).slice(0, 12), s.message_type, maschera(rec.destination), stato, rec.delivery_date || '-'].join(' | '));
+              }
+              if (!x.ok) console.log(String(s.create_time).slice(0, 12), 'dettaglio non disponibile', x.status);
+            }
+            console.log('RIEPILOGO:', JSON.stringify(conteggio));
+          })().catch((e) => console.log('errore:', e.message));
+          JS
+          cp /tmp/skebby-stato.js ./_skebby-stato.tmp.js && node ./_skebby-stato.tmp.js; rm -f ./_skebby-stato.tmp.js /tmp/skebby-stato.js
           SCRIPT
           ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
             "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" 'bash -s' < /tmp/cmd.sh
