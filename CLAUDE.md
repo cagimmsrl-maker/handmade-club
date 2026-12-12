@@ -200,6 +200,9 @@ processo PM2 separato, sottodominio separato. Non toccare mai il database o i fi
   (visite) in una finestra mobile configurabile (default: ultimi 90 giorni). Le soglie e gli sconti
   si configurano da `/admin`, non sono hardcoded.
 - Il ricalcolo del livello avviene a ogni scansione (non serve un cron per la Tappa 1).
+- **Visite nascoste nell'app (12/12/2026, deciso dal titolare)**: finché TGS non manda i passaggi il contatore è a
+  zero per tutti, quindi "N visite" sulla tessera e il riquadro "Verso il livello …" non si mostrano
+  (`/cliente/me` → `visiteVisibili`). Si riaccendono con `MOSTRA_VISITE=true` nel `.env` e `pm2 restart --update-env`.
 - Le **convenzioni** sono STATICHE: il cliente le attiva inserendo un codice convenzione nel profilo.
   Sono una dimensione separata dai livelli.
 - Alla scansione, l'operatore vede: nome cliente, livello con sconto, eventuale convenzione con sconto.

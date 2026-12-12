@@ -41,7 +41,7 @@ export default function Home() {
         codiceQr={dati.tessera.codiceQr}
         codiceTessera={dati.tessera.codice}
         livello={livello}
-        visite={progresso?.visite}
+        visite={dati.visiteVisibili ? progresso?.visite : null}
       />
 
       <BannerInstalla />
@@ -59,7 +59,7 @@ export default function Home() {
         <span className="freccia" aria-hidden="true">›</span>
       </Link>
 
-      {prossimo && (
+      {dati.visiteVisibili && prossimo && (
         <div className="card">
           <strong>Verso il livello {prossimo.nome}</strong>
           <div className="progresso"><div style={{ width: `${percentuale}%` }} /></div>

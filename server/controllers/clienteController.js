@@ -69,6 +69,11 @@ async function me(req, res, next) {
       // propone e caricare una promo non la richiede.
       verificaDisponibile: verificaNumeroAttiva(),
       invitoNotifiche: invitoNotifiche(),
+      // Visite e avanzamento verso il livello successivo (12/12/2026): nascosti
+      // finché la cassa TGS non manda i passaggi, perché il contatore resta a
+      // zero per tutti e sembra un difetto. Si riaccendono con MOSTRA_VISITE=true
+      // nel .env (pm2 restart --update-env, nessun deploy).
+      visiteVisibili: process.env.MOSTRA_VISITE === 'true',
       // codiceQr: contenuto del QR statico (vedi migrazione 003). Il
       // codice umano HC-000042 resta per il cliente e l'assistenza.
       tessera: { codice: r.tessera_codice, codiceQr: r.tessera_codice_qr },
