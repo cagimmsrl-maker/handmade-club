@@ -12,7 +12,11 @@
 
 const SKEBBY_BASE = 'https://api.skebby.it/API/v1.0/REST';
 
-// Skebby vuole il numero in formato internazionale senza '+' (39335…).
+// Skebby vuole il numero in formato internazionale CON il '+' (+39335…).
+// ATTENZIONE (12/12/2026): senza il '+' Skebby lo prende per un numero
+// nazionale e ci rimette davanti +39 → "+3939335…", 14 cifre, un numero che
+// non esiste: l'SMS resta WAIT4DLVR e va in TIMEOUT dopo 48 ore. È successo a
+// TUTTI gli SMS dal 30/10 al 12/12 (creduto un problema WindTre/ho. di Skebby).
 // I clienti spesso si registrano senza +39: qui si normalizza SOLO per
 // l'invio, senza toccare il numero salvato. Stessa logica di tgsController.
 function numeroPerSkebby(telefono) {
@@ -23,7 +27,7 @@ function numeroPerSkebby(telefono) {
     else if (/^3\d{8,9}$/.test(s)) s = '+39' + s;
     else if (/^0\d{5,10}$/.test(s)) s = '+39' + s;
   }
-  return s.replace(/^\+/, '');
+  return s.startsWith('+') ? s : `+${s}`;
 }
 
 function mascheraNumero(telefono) {

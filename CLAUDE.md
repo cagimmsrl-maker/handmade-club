@@ -112,7 +112,13 @@ processo PM2 separato, sottodominio separato. Non toccare mai il database o i fi
   codice) e `skebby` (API REST, variabili `SKEBBY_*` nel `.env`). Finché `SMS_PROVIDER=console`,
   la verifica funziona solo leggendo il codice dai log PM2: va attivato Skebby prima di aprire
   l'app ai clienti. Nei log il numero è sempre mascherato.
-  **Stato Skebby (31/10/2026):** tipo `GP` (Classic+), numeri sempre in formato `39…` (`numeroPerSkebby`).
+  **Causa vera degli SMS non consegnati (trovata il 12/12/2026): era un nostro errore di formato.** `numeroPerSkebby`
+  mandava `39335…` senza il `+`; Skebby lo trattava da numero nazionale e ci rimetteva `+39` → `+3939335…` (14 cifre),
+  numero inesistente: WAIT4DLVR → TIMEOUT. Tutti i 28 SMS dal 15/11 al 12/12 erano così; una prova con `+39335…` è
+  arrivata (DLVRD) in meno di 20 secondi. Ora il numero parte SEMPRE con il `+`. Quanto scritto qui sotto su
+  WindTre/ho., ticket e qualità `TI` descriveva quel sintomo: non era un limite di Skebby. Per controllare un invio:
+  `GET /sms/{order_id}` e guardare che `destination` abbia 12 cifre.
+  **Stato Skebby (31/10/2026):** tipo `GP` (Classic+), numeri in formato internazionale (`numeroPerSkebby`).
   `SKEBBY_SENDER` è **vuoto** in produzione dal 30/10: l'alias "HandmadeCl" non è registrato (obbligo
   AGCOM) — da riattivare solo dopo l'approvazione dell'alias sul pannello Skebby. Problema aperto con
   ticket Skebby del 31/10: **gli SMS verso numeri WindTre (339/393/344) restano WAIT4DLVR → TIMEOUT**,
