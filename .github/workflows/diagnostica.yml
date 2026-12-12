@@ -17,55 +17,58 @@ jobs:
           echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-      - name: Tessere e notifiche di oggi (sola lettura)
+      - uses: actions/checkout@v4
+
+      - name: Promo di Natale -50% - crea la promo, la carica sulle tessere, aggiorna il testo di iscrizione
         run: |
+          scp -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
+            .github/materiali/promo-natale.jpg "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/tmp/promo-natale.jpg"
           cat > /tmp/cmd.sh <<'SCRIPT'
           set -e
-          sudo -u postgres psql -d handmade_clienti -At -F ' | ' <<'SQL'
-          \echo === ORA ===
-          SELECT to_char(now() AT TIME ZONE 'Europe/Rome','DD/MM HH24:MI');
-          \echo === TESSERE NUOVE OGGI PER ORA ===
-          SELECT to_char(created_at AT TIME ZONE 'Europe/Rome','HH24'), COUNT(*) FROM clienti WHERE created_at >= '2026-12-12 00:00+01' GROUP BY 1 ORDER BY 1;
-          \echo === TESSERE NUOVE ULTIMI GIORNI ===
-          SELECT to_char(created_at AT TIME ZONE 'Europe/Rome','DD/MM'), COUNT(*) FROM clienti WHERE created_at >= '2026-11-28 00:00+01' GROUP BY 1 ORDER BY 1;
-          \echo === NOTIFICHE ATTIVATE PER GIORNO ===
-          SELECT to_char(created_at AT TIME ZONE 'Europe/Rome','DD/MM'), COUNT(*) FROM push_iscrizioni WHERE created_at >= '2026-11-28 00:00+01' GROUP BY 1 ORDER BY 1;
-          \echo === TESSERE DI IERI PER ORA ===
-          SELECT to_char(created_at AT TIME ZONE 'Europe/Rome','HH24'), COUNT(*) FROM clienti WHERE created_at >= '2026-12-11 00:00+01' AND created_at < '2026-12-12 00:00+01' GROUP BY 1 ORDER BY 1;
-          \echo === CANALE TESSERE DAL 28/11 ===
-          SELECT COALESCE(origine,'banco'), COUNT(*) FROM clienti WHERE created_at >= '2026-11-28 00:00+01' GROUP BY 1;
-          \echo === APERTURE QR E APP DI OGGI E IERI: vedi sotto ===
-          \echo === PROMO PUBBLICATE: id | titolo | al | automatica ===
-          SELECT id, titolo, tipo, valore, valido_dal, valido_al, automatica, COALESCE(codice_tgs,'-'), (SELECT COUNT(*) FROM promozioni_clienti pc WHERE pc.promozione_id=promozioni.id) FROM promozioni WHERE stato IN ('pubblicata','bozza') ORDER BY id;
-          \echo === TOTALE ATTIVE | CON CONSENSO MARKETING ===
-          SELECT COUNT(*), COUNT(*) FILTER (WHERE consenso_marketing_il IS NOT NULL AND consenso_marketing_revocato_il IS NULL) FROM clienti WHERE stato='attivo';
-          \echo === NOTIFICHE ATTIVATE OGGI: TESSERA NUOVA (di oggi) / VECCHIA ===
-          SELECT CASE WHEN c.created_at >= '2026-12-12 00:00+01' THEN 'nuova' ELSE 'vecchia' END, COUNT(*) FROM push_iscrizioni p JOIN clienti c ON c.id=p.cliente_id WHERE p.created_at >= '2026-12-12 00:00+01' GROUP BY 1;
-          \echo === TESSERE DI OGGI CON NOTIFICHE / TOTALE ===
-          SELECT COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM push_iscrizioni p WHERE p.cliente_id=c.id)), COUNT(*) FROM clienti c WHERE c.created_at >= '2026-12-12 00:00+01';
-          \echo === TELEFONI ISCRITTI TOTALI | CLIENTI | RAGGIUNGIBILI (con consenso) ===
-          SELECT COUNT(*), COUNT(DISTINCT p.cliente_id), COUNT(DISTINCT p.cliente_id) FILTER (WHERE c.stato='attivo' AND c.consenso_marketing_il IS NOT NULL AND c.consenso_marketing_revocato_il IS NULL) FROM push_iscrizioni p JOIN clienti c ON c.id=p.cliente_id;
-          \echo === CONSENSI MARKETING DATI OGGI ===
-          SELECT COUNT(*) FROM clienti WHERE consenso_marketing_il >= '2026-12-12 00:00+01';
-          \echo === CANALE TESSERE DI OGGI ===
-          SELECT COALESCE(origine,'banco'), COUNT(*) FROM clienti WHERE created_at >= '2026-12-12 00:00+01' GROUP BY 1;
-          \echo === PASSAGGI REGISTRATI OGGI (scansioni) ===
-          SELECT COUNT(*) FROM scansioni WHERE created_at >= '2026-12-12 00:00+01';
-          \echo === TGS: SINCRONIZZATE PER ESITO | IN ATTESA ===
-          SELECT stato, COUNT(*) FROM tgs_sincronizzazioni GROUP BY 1;
-          SELECT 'in attesa', COUNT(*) FROM clienti c JOIN tessere t ON t.cliente_id=c.id AND t.stato='attiva' WHERE c.stato='attivo' AND NOT EXISTS (SELECT 1 FROM tgs_sincronizzazioni s WHERE s.cliente_id=c.id);
-          SELECT 'ultima chiamata TGS', to_char(MAX(ultimo_uso_il) AT TIME ZONE 'Europe/Rome','HH24:MI:SS') FROM tgs_chiavi_api WHERE attiva;
+          cd /var/www/handmade-club/server
+          UP=$(grep -E '^UPLOADS_DIR=' .env | cut -d= -f2- || true); [ -z "$UP" ] && UP=/var/www/handmade-club/uploads
+          mkdir -p "$UP/promozioni"
+          GIA=$(sudo -u postgres psql -d handmade_clienti -At -c "SELECT COUNT(*) FROM promozioni WHERE titolo = 'Natale da Handmade: aperitivo a −50%'")
+          if [ "$GIA" = "0" ]; then
+            NOME=$(openssl rand -hex 12).jpg
+            install -m 644 /tmp/promo-natale.jpg "$UP/promozioni/$NOME"
+            chown --reference="$UP" "$UP/promozioni/$NOME" || true
+            sudo -u postgres psql -d handmade_clienti -v ON_ERROR_STOP=1 -v img="$NOME" -At <<'SQL'
+          BEGIN;
+          INSERT INTO promozioni (titolo, descrizione, tipo, valore, prodotto, valido_dal, valido_al, ora_inizio, ora_fine,
+                                  target_sede_id, usi_per_cliente, stato, pubblicata_il, automatica, immagine)
+          VALUES ('Natale da Handmade: aperitivo a −50%',
+                  'Per tutte le feste, aperitivo a metà prezzo: −50% su food serale e cocktail selezionati, dalle 18:00 alla chiusura, da Handmade Café Fiano Romano. Mostra la tessera in cassa.',
+                  'sconto_percentuale', 50, 'Food serale e cocktail selezionati', '2026-12-12', '2027-01-06', '18:00', '04:00',
+                  (SELECT id FROM sedi WHERE nome ILIKE '%fiano%' ORDER BY id LIMIT 1), NULL, 'pubblicata', now(), true, :'img');
+          INSERT INTO promozioni_clienti (promozione_id, cliente_id)
+          SELECT p.id, c.id FROM promozioni p
+            JOIN clienti c ON c.stato = 'attivo'
+            JOIN tessere t ON t.cliente_id = c.id AND t.stato = 'attiva'
+           WHERE p.titolo = 'Natale da Handmade: aperitivo a −50%' AND p.automatica AND p.stato = 'pubblicata'
+          ON CONFLICT (promozione_id, cliente_id) DO NOTHING;
+          COMMIT;
           SQL
-          echo "=== APERTURE PAGINA /installa PER GIORNO ==="
-          (zcat -f /var/log/nginx/*access* 2>/dev/null) | grep -E 'GET /installa' | awk '{print substr($4,2,6)}' | sort -k1.4,1.6M -k1.1,1.2n | uniq -c | tail -6
-          echo "=== APP APERTA DA CLIENTI (GET /api/cliente/me 200) PER GIORNO ==="
-          (zcat -f /var/log/nginx/*access* 2>/dev/null) | grep 'GET /api/cliente/me' | awk '$9==200 {print substr($4,2,6)}' | sort -k1.4,1.6M -k1.1,1.2n | uniq -c | tail -6
-          echo "=== OFFERTA IN REGISTRAZIONE (titolo dal .env, non segreto) ==="
-          grep -E '^(OFFERTA_BENVENUTO_TITOLO|OFFERTA_BENVENUTO_TESTO|INVITO_NOTIFICHE_TITOLO)=' /var/www/handmade-club/server/.env | cut -c1-260
-          echo "=== RIENTRI (verifica-otp) PER GIORNO ED ESITO, tutti i log nginx ==="
-          (zcat -f /var/log/nginx/*access* 2>/dev/null) | grep 'POST /api/auth/verifica-otp' | awk '{print substr($4,2,6), $9}' | sort | uniq -c | tail -20
-          echo "=== RIENTRI COL CODICE DI RINNOVO (dal log pm2) ==="
-          cat /root/.pm2/logs/handmade-club-out*.log 2>/dev/null | grep -c "\[rinnovo\]" || true
+          else
+            echo "promo gia presente: non la ricreo"
+          fi
+          rm -f /tmp/promo-natale.jpg
+          cp -p .env ".env.bak_$(date +%F_%H%M%S)"
+          sed -i '/^OFFERTA_BENVENUTO_TITOLO=/d;/^OFFERTA_BENVENUTO_TESTO=/d' .env
+          printf '%s\n' 'OFFERTA_BENVENUTO_TITOLO=Per tutte le feste, aperitivo a −50%' >> .env
+          printf '%s\n' 'OFFERTA_BENVENUTO_TESTO=Dalle 18:00 alla chiusura, −50% su food serale e cocktail selezionati a Fiano Romano. Lo sconto è già sulla tua tessera: mostrala in cassa. Attiva le notifiche per non perdere le prossime offerte.' >> .env
+          pm2 restart handmade-club --update-env >/dev/null
+          sleep 3
+          echo "=== PROMO: id | titolo | valore | dal | al | ore | sede | automatica | immagine | caricate ==="
+          sudo -u postgres psql -d handmade_clienti -At -F ' | ' -c "SELECT p.id, p.titolo, p.valore, p.valido_dal, p.valido_al, p.ora_inizio||'-'||p.ora_fine, COALESCE((SELECT nome FROM sedi WHERE id=p.target_sede_id),'TUTTE'), p.automatica, p.immagine IS NOT NULL, (SELECT COUNT(*) FROM promozioni_clienti pc WHERE pc.promozione_id=p.id) FROM promozioni p WHERE p.stato='pubblicata' AND p.valido_al >= current_date"
+          echo "=== TESSERE ATTIVE ==="
+          sudo -u postgres psql -d handmade_clienti -At -c "SELECT COUNT(*) FROM clienti c JOIN tessere t ON t.cliente_id=c.id AND t.stato='attiva' WHERE c.stato='attivo'"
+          echo "=== OFFERTA IN ISCRIZIONE ==="
+          curl -s http://127.0.0.1:3002/api/auth/offerta; echo
+          echo "=== FOTO ==="
+          IMG=$(sudo -u postgres psql -d handmade_clienti -At -c "SELECT immagine FROM promozioni WHERE titolo = 'Natale da Handmade: aperitivo a −50%'")
+          curl -s -o /dev/null -w 'foto %{http_code} %{size_download} byte\n' "https://club.handmadecafe.it/uploads/promozioni/$IMG"
+          curl -s -o /dev/null -w 'salute %{http_code}\n' http://127.0.0.1:3002/api/salute
           SCRIPT
           ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
             "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" 'bash -s' < /tmp/cmd.sh
