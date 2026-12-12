@@ -193,7 +193,7 @@ function InvioSms() {
     setInvio(true)
     try {
       const r = await api.post('/admin/sms-marketing', { testo: testo.trim() })
-      setEsito(`SMS partito verso ${r.inviati} clienti. La consegna richiede di solito meno di un minuto.`)
+      setEsito(`SMS partito verso ${r.inviati} clienti${r.rifiutati ? `, ${r.rifiutati} numeri rifiutati` : ''}. La consegna richiede di solito meno di un minuto.`)
       setTesto('')
       api.get('/admin/sms-marketing').then(setInfo).catch(() => {})
     } catch (err) {
@@ -232,7 +232,7 @@ function InvioSms() {
           </div>
         </div>
         <p className="testo-secondario">
-          {info ? <>Destinatari: <strong>{info.destinatari}</strong> clienti{info.credito != null && <> · credito: <strong>{info.credito}</strong> SMS</>}.</> : 'Calcolo destinatari…'}
+          {info ? <>Destinatari: <strong>{info.destinatari}</strong> clienti{info.scartati > 0 && <> ({info.scartati} esclusi: numero scritto male)</>}{info.credito != null && <> · credito: <strong>{info.credito}</strong> SMS</>}.</> : 'Calcolo destinatari…'}
         </p>
         {errore && <p className="messaggio-errore">{errore}</p>}
         {esito && <p className="messaggio-successo">{esito}</p>}

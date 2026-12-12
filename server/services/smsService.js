@@ -43,7 +43,7 @@ const providers = {
   console: {
     async inviaMolti(telefoni, testo) {
       console.log(`[SMS console] comunicazione a ${telefoni.length} numeri: ${testo}`);
-      return telefoni.length;
+      return { inviati: telefoni.length, rifiutati: 0 };
     },
     async credito() { return null; },
     async inviaOtp(telefono, codice) {
@@ -105,16 +105,16 @@ const providers = {
     // marketing, 12/12/2026): una chiamata ogni 100 numeri.
     async inviaMolti(telefoni, testo) {
       let inviati = 0;
-      for (let i = 0; i < telefoni.length; i += 100) {
-        const blocco = telefoni.slice(i, i + 100).map(numeroPerSkebby);
+      let rifiutati = 0;
+      const manda = async (destinatari) => {
         const corpo = JSON.stringify({
           message_type: process.env.SKEBBY_MESSAGE_TYPE || 'GP',
           message: testo,
-          recipient: blocco,
+          recipient: destinatari,
           sender: process.env.SKEBBY_SENDER || undefined,
           returnCredits: false,
         });
-        const manda = async () => {
+        const chiama = async () => {
           const { userKey, sessionKey } = await this.sessioneValida();
           return fetch(`${SKEBBY_BASE}/sms`, {
             method: 'POST',
@@ -122,24 +122,43 @@ const providers = {
             body: corpo,
           });
         };
-        let r = await manda();
+        let r = await chiama();
         // 401 = la sessione Skebby è scaduta prima dei nostri 60 minuti (scade
         // anche per inattività): nuovo login e si riprova UNA volta. Con 401
         // Skebby non ha preso in carico niente, quindi non c'è doppio invio.
-        // (12/12/2026: senza questo, le prime prove dal pannello fallivano tutte.)
         if (r.status === 401) {
           this.sessione = null;
-          r = await manda();
+          r = await chiama();
         }
         const dati = await r.json().catch(() => ({}));
-        if (!r.ok || dati.result !== 'OK') {
-          const e = new Error(`invio Skebby fallito dopo ${inviati} SMS: HTTP ${r.status} ${dati.result || ''}`);
-          e.inviati = inviati;
-          throw e;
+        return { ok: r.ok && dati.result === 'OK', status: r.status, result: dati.result };
+      };
+      for (let i = 0; i < telefoni.length; i += 100) {
+        const blocco = telefoni.slice(i, i + 100).map(numeroPerSkebby);
+        const esito = await manda(blocco);
+        if (esito.ok) { inviati += blocco.length; continue; }
+        // 400 = Skebby ha rifiutato TUTTO il blocco perché un numero non gli va
+        // (non ha mandato niente): si rimanda il blocco un numero alla volta,
+        // così uno sbagliato non ferma gli altri. (12/12/2026: il primo invio
+        // a tutti è fallito per un solo numero scritto male.)
+        if (esito.status === 400 && blocco.length > 1) {
+          for (const numero of blocco) {
+            const uno = await manda([numero]);
+            if (uno.ok) inviati += 1; else rifiutati += 1;
+          }
+          continue;
         }
-        inviati += blocco.length;
+        if (esito.status === 400) { rifiutati += 1; continue; }
+        const e = new Error(`invio Skebby fallito dopo ${inviati} SMS: HTTP ${esito.status} ${esito.result || ''}`);
+        e.inviati = inviati;
+        throw e;
       }
-      return inviati;
+      if (inviati === 0 && rifiutati > 0) {
+        const e = new Error(`Skebby ha rifiutato tutti i ${rifiutati} numeri`);
+        e.inviati = 0;
+        throw e;
+      }
+      return { inviati, rifiutati };
     },
 
     async credito() {

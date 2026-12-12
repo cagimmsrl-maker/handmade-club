@@ -18,19 +18,25 @@ async function numeriMarketing() {
         AND c.telefono IS NOT NULL AND c.telefono <> ''`
   );
   // Stesso numero scritto in due modi (333… e +39333…) = un solo SMS.
+  // Solo cellulari italiani scritti bene (+39 3xx e 9-10 cifre): Skebby
+  // rifiuta TUTTO il blocco se anche un solo numero è sbagliato (12/12/2026:
+  // il primo invio a tutti è fallito così). Gli altri si contano e si saltano.
   const visti = new Map();
+  let scartati = 0;
   for (const r of rows) {
     const chiave = smsService.numeroPerSkebby(r.telefono);
-    if (/^\+\d{10,15}$/.test(chiave) && !visti.has(chiave)) visti.set(chiave, r.telefono);
+    if (!/^\+393\d{8,9}$/.test(chiave)) { scartati += 1; continue; }
+    if (!visti.has(chiave)) visti.set(chiave, chiave);
   }
-  return [...visti.values()];
+  return { numeri: [...visti.values()], scartati };
 }
 
 async function anteprima(req, res, next) {
   try {
-    const numeri = await numeriMarketing();
+    const { numeri, scartati } = await numeriMarketing();
     res.json({
       destinatari: numeri.length,
+      scartati,
       credito: await smsService.creditoSms(),
       attivo: (process.env.SMS_PROVIDER || 'console') !== 'console',
       maxCaratteri: MAX_CARATTERI,
@@ -53,7 +59,7 @@ async function invia(req, res, next) {
     if (ultimoInvio && ultimoInvio.testo === testo && Date.now() - ultimoInvio.quando < ATTESA_STESSO_TESTO_MS) {
       return res.status(409).json({ errore: 'Questo stesso SMS è appena stato inviato. Per rimandarlo aspetta 10 minuti.' });
     }
-    const numeri = await numeriMarketing();
+    const { numeri, scartati } = await numeriMarketing();
     if (numeri.length === 0) return res.status(400).json({ errore: 'Nessun cliente con consenso marketing.' });
     const credito = await smsService.creditoSms();
     if (credito != null && credito < numeri.length) {
@@ -61,11 +67,13 @@ async function invia(req, res, next) {
     }
     ultimoInvio = { testo, quando: Date.now() };
     try {
-      const inviati = await smsService.inviaMolti(numeri, testo);
-      console.log(`[sms-marketing] inviati ${inviati} SMS (${lunghezza} caratteri)`);
-      res.json({ inviati, destinatari: numeri.length });
+      const { inviati, rifiutati } = await smsService.inviaMolti(numeri, testo);
+      console.log(`[sms-marketing] inviati ${inviati} SMS (${lunghezza} caratteri), rifiutati ${rifiutati}, scartati prima ${scartati}`);
+      res.json({ inviati, destinatari: numeri.length, rifiutati, scartati });
     } catch (err) {
-      console.error(`[sms-marketing] invio interrotto: ${err.message}`);
+      // Niente è partito: lo stesso testo si può rimandare subito.
+      if (!err.inviati) ultimoInvio = null;
+      console.error(`[sms-marketing] invio interrotto: ${String(err.message).replace(/\d{6,}/g, '#')}`);
       res.status(502).json({ errore: `Invio interrotto: ${err.inviati || 0} SMS partiti su ${numeri.length}. Non riprovare subito: avvisa chi segue il programma.` });
     }
   } catch (err) {
