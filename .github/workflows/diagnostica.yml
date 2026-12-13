@@ -17,46 +17,34 @@ jobs:
           echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-      - name: Esito dell'invio SMS ai clienti (sola lettura, solo conteggi)
+      - name: Tessere della settimana (sola lettura, nessun dato personale)
         run: |
           cat > /tmp/cmd.sh <<'SCRIPT'
           set -e
-          cd /var/www/handmade-club/server
-          echo "=== ORA DEL SERVER ==="; date '+%d/%m %H:%M:%S'
-          echo "=== RICHIESTE AL PANNELLO SMS dalle 16 (nginx) ==="
-          (zcat -f /var/log/nginx/*access* 2>/dev/null) | grep '12/Dec/2026:16' | grep 'sms-marketing' | awk '{print substr($4,14,8), $6, $7, $9}' | tail -10
-          echo "=== LOG DELL'APP ==="
-          cat /root/.pm2/logs/handmade-club-out*.log 2>/dev/null | grep -E "sms-marketing" | tail -6
-          cat /root/.pm2/logs/handmade-club-error*.log 2>/dev/null | grep -E "sms-marketing" | tail -3 | sed -E 's/[0-9]{6,}/#/g'
-          cat > ./_skebby-stato.tmp.js <<'JS'
-          require('dotenv').config();
-          const B = 'https://api.skebby.it/API/v1.0/REST';
-          (async () => {
-            const l = await fetch(`${B}/login?username=${encodeURIComponent(process.env.SKEBBY_USER)}&password=${encodeURIComponent(process.env.SKEBBY_PASSWORD)}`);
-            const [userKey, sessionKey] = (await l.text()).split(';');
-            const h = { 'Content-Type': 'application/json', user_key: userKey, Session_key: sessionKey };
-            const st = await fetch(`${B}/status`, { headers: h });
-            if (st.ok) { const s = await st.json(); console.log('credito GP rimasto:', ((s.sms || []).find((x) => x.type === 'GP') || {}).quantity); }
-            const r = await fetch(`${B}/smshistory?from=20261212155900&pageSize=100`, { headers: h });
-            const lista = (await r.json()).smshistory || [];
-            console.log('invii registrati da Skebby dalle 15:59:', lista.length);
-            for (const s of lista) {
-              const x = await fetch(`${B}/sms/${s.order_id}`, { headers: h });
-              const j = x.ok ? await x.json() : {};
-              const stati = {}; const cifre = {};
-              for (const rec of (j.recipients || [])) {
-                stati[rec.status] = (stati[rec.status] || 0) + 1;
-                const n = String(rec.destination || '').replace(/\D/g, '').length; cifre[n] = (cifre[n] || 0) + 1;
-              }
-              console.log(String(s.create_time).slice(8, 14), '| destinatari', (j.recipients || []).length, '| stati', JSON.stringify(stati), '| lunghezza numeri', JSON.stringify(cifre));
-            }
-          })().catch((e) => console.log('errore:', e.message));
-          JS
-          node ./_skebby-stato.tmp.js; rm -f ./_skebby-stato.tmp.js
-          echo "=== NUMERI CON CONSENSO MARKETING: totale | scritti in modo non valido ==="
-          sudo -u postgres psql -d handmade_clienti -At -F ' | ' -c "SELECT COUNT(*), COUNT(*) FILTER (WHERE regexp_replace(telefono, '[^0-9]', '', 'g') !~ '^(39|0039)?3[0-9]{8,9}\$') FROM clienti WHERE stato='attivo' AND consenso_marketing_il IS NOT NULL AND consenso_marketing_revocato_il IS NULL"
-          echo "=== TUTTE LE TESSERE ATTIVE: totale | numero non valido | numero verificato ==="
-          sudo -u postgres psql -d handmade_clienti -At -F ' | ' -c "SELECT COUNT(*), COUNT(*) FILTER (WHERE regexp_replace(telefono, '[^0-9]', '', 'g') !~ '^(39|0039)?3[0-9]{8,9}\$'), COUNT(*) FILTER (WHERE telefono_verificato) FROM clienti WHERE stato='attivo'"
+          echo "=== ORA DEL SERVER ==="; date '+%d/%m %H:%M'
+          sudo -u postgres psql -d handmade_clienti -At -F ' | ' <<'SQL'
+          \echo === TESSERE PER GIORNO dal 30/11: giorno | nuove | con consenso marketing ===
+          SELECT to_char(d,'Dy DD/MM'), (SELECT COUNT(*) FROM clienti c WHERE (c.created_at AT TIME ZONE 'Europe/Rome')::date = d::date), (SELECT COUNT(*) FROM clienti c WHERE (c.created_at AT TIME ZONE 'Europe/Rome')::date = d::date AND c.consenso_marketing_il IS NOT NULL) FROM generate_series('2026-11-30'::date, '2026-12-13'::date, '1 day') d;
+          \echo === ORE DELLE TESSERE da sabato 12/12: giorno ora | canale ===
+          SELECT to_char(created_at AT TIME ZONE 'Europe/Rome','DD/MM HH24:MI'), COALESCE(origine,'banco') FROM clienti WHERE created_at >= '2026-12-12 00:00+01' ORDER BY created_at;
+          \echo === TOTALE ATTIVE | CON CONSENSO MARKETING | NUMERO VERIFICATO ===
+          SELECT COUNT(*), COUNT(*) FILTER (WHERE c.consenso_marketing_il IS NOT NULL AND c.consenso_marketing_revocato_il IS NULL), COUNT(*) FILTER (WHERE c.telefono_verificato) FROM clienti c JOIN tessere t ON t.cliente_id=c.id AND t.stato='attiva' WHERE c.stato='attivo';
+          \echo === CONSENSI MARKETING REVOCATI dal 12/12 ===
+          SELECT COUNT(*) FROM clienti WHERE consenso_marketing_revocato_il >= '2026-12-12 00:00+01';
+          \echo === ACCOUNT CANCELLATI dal 12/12 ===
+          SELECT COUNT(*) FROM clienti WHERE stato <> 'attivo' AND updated_at >= '2026-12-12 00:00+01';
+          \echo === NOTIFICHE: telefoni iscritti | clienti ===
+          SELECT COUNT(*), COUNT(DISTINCT cliente_id) FROM push_iscrizioni;
+          \echo === TGS: esito | n | ultimo contatto ===
+          SELECT esito, COUNT(*) FROM tgs_sincronizzazioni GROUP BY 1;
+          SELECT to_char(MAX(ultimo_uso_il) AT TIME ZONE 'Europe/Rome','DD/MM HH24:MI') FROM tgs_chiavi_api;
+          SQL
+          echo "=== APERTURE DEL QR/LINK DI ISCRIZIONE (/installa) per giorno ==="
+          (zcat -f /var/log/nginx/*access* 2>/dev/null) | grep -E 'GET /installa' | awk '{print substr($4,2,6)}' | sort -k1.4,1.6M -k1.1,1.2n | uniq -c | tail -8
+          echo "=== APP APERTA DA CLIENTI CON TESSERA (me 200) per giorno ==="
+          (zcat -f /var/log/nginx/*access* 2>/dev/null) | grep 'GET /api/cliente/me' | awk '$9==200 {print substr($4,2,6)}' | sort -k1.4,1.6M -k1.1,1.2n | uniq -c | tail -8
+          echo "=== RIENTRI CON CODICE RIUSCITI (verifica-otp 200) per giorno ==="
+          (zcat -f /var/log/nginx/*access* 2>/dev/null) | grep 'POST /api/auth/verifica-otp' | awk '$9==200 {print substr($4,2,6)}' | sort -k1.4,1.6M -k1.1,1.2n | uniq -c | tail -8
           SCRIPT
           ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
             "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" 'bash -s' < /tmp/cmd.sh
