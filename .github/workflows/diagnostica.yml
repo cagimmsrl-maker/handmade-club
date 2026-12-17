@@ -23,8 +23,8 @@ jobs:
           set -e
           echo "=== ORA DEL SERVER ==="; date '+%d/%m %H:%M'
           sudo -u postgres psql -d handmade_clienti -At -F ' | ' <<'SQL'
-          \echo === TESSERE PER GIORNO dal 7/12: giorno | nuove | con consenso marketing ===
-          SELECT to_char(d,'Dy DD/MM'), (SELECT COUNT(*) FROM clienti c WHERE (c.created_at AT TIME ZONE 'Europe/Rome')::date = d::date), (SELECT COUNT(*) FROM clienti c WHERE (c.created_at AT TIME ZONE 'Europe/Rome')::date = d::date AND c.consenso_marketing_il IS NOT NULL) FROM generate_series('2026-12-07'::date, '2026-12-16'::date, '1 day') d;
+          \echo === TESSERE PER GIORNO dall'11/12: giorno | nuove | con consenso marketing ===
+          SELECT to_char(d,'Dy DD/MM'), (SELECT COUNT(*) FROM clienti c WHERE (c.created_at AT TIME ZONE 'Europe/Rome')::date = d::date), (SELECT COUNT(*) FROM clienti c WHERE (c.created_at AT TIME ZONE 'Europe/Rome')::date = d::date AND c.consenso_marketing_il IS NOT NULL) FROM generate_series('2026-12-11'::date, '2026-12-17'::date, '1 day') d;
           \echo === ORE DELLE TESSERE da lunedi 14/12: giorno ora | canale ===
           SELECT to_char(created_at AT TIME ZONE 'Europe/Rome','DD/MM HH24:MI'), COALESCE(origine,'banco') FROM clienti WHERE created_at >= '2026-12-14 00:00+01' ORDER BY created_at;
           \echo === TOTALE ATTIVE | CON CONSENSO MARKETING | NUMERO VERIFICATO ===
