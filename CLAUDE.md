@@ -359,6 +359,20 @@ rileggono al momento dell'invio (stato attuale, non quello di quando è stato ac
 Prepagate (`GetValueFidelity`/`InsertValueFidelity` con tipo `ricarica`) e reparti IVA della cassa:
 fase successiva.
 
+## Prenotazione online (26/12/2026)
+
+Pagina pubblica **`/prenota`** (`client/src/pages/Prenota.jsx`, senza tessera né accesso; `?locale=pontani` sceglie il locale):
+giorno, persone, orario, nome, telefono, consenso → la richiesta va al **gestionale** (repo cagimm-ordini, migrazione 0049), dove
+nasce "da confermare"; il cliente la conferma mandando al locale un WhatsApp precompilato con il codice `HM-XXXXX` (verifica del
+numero senza SMS). Qui NON si salva nulla: nome e telefono della prenotazione stanno solo nell'agenda del gestionale.
+Il Club è lo sportello: `routes/prenota.routes.js` (`GET /api/prenota/locali`, `GET /api/prenota/disponibilita`,
+`POST /api/prenota`), limiti per IP (`limitatorePrenotaLettura` 120, `limitatorePrenotaInvio` 12 ogni 15 min), forma dei dati in
+`schemas/prenota.schema.js`. Le REGOLE (locale acceso, orari, anticipo, posti, massimo persone, doppioni) le decide il gestionale.
+`services/gestionaleInterno.js` lo chiama su `GESTIONALE_INTERNO_URL` (default `http://127.0.0.1:3091`, il canale interno del
+gestionale sullo stesso VPS: solo loopback, nessuna chiave). Gestionale non raggiungibile → 503 "riprova tra poco", mai una
+prenotazione finta. Nessun dato della prenotazione nei log. L'informativa privacy non cita ancora le prenotazioni: da aggiornare
+(testo + `INFORMATIVA_VERSIONE`) prima di aprire la pagina al pubblico.
+
 ## Convenzioni di codice
 
 - Backend: struttura routes/ → controllers/ → services/ → db. Query parametrizzate sempre (pg, mai string interpolation).

@@ -35,4 +35,15 @@ function limitatoreOtp() {
   return crea(40);
 }
 
-module.exports = { limitatorePubblico, limitatoreRegistrazione, limitatoreOtp };
+// Prenotazione online (/prenota): pagina pubblica senza accesso. Guardare
+// gli orari costa poco; inviare una richiesta crea una riga nell'agenda del
+// locale, quindi il tetto è basso. Il controllo vero sta nel gestionale
+// (una richiesta per numero, locale e giorno; al massimo 3 in attesa per numero).
+function limitatorePrenotaLettura() {
+  return crea(120);
+}
+function limitatorePrenotaInvio() {
+  return crea(12);
+}
+
+module.exports = { limitatorePubblico, limitatoreRegistrazione, limitatoreOtp, limitatorePrenotaLettura, limitatorePrenotaInvio };

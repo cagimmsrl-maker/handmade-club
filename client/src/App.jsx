@@ -4,6 +4,7 @@ import OperatoreApp from './pages/operatore/OperatoreApp.jsx'
 import AdminApp from './pages/admin/AdminApp.jsx'
 import Installa from './pages/cliente/Installa.jsx'
 import Privacy from './pages/Privacy.jsx'
+import Prenota from './pages/Prenota.jsx'
 
 export default function App() {
   return (
@@ -14,6 +15,8 @@ export default function App() {
       <Route path="/installa" element={<Installa />} />
       {/* Informativa: pubblica, leggibile prima di accettare. */}
       <Route path="/privacy" element={<Privacy />} />
+      {/* Prenotazione online: pubblica, senza tessera. */}
+      <Route path="/prenota" element={<Prenota />} />
       <Route path="/*" element={<ClienteApp />} />
     </Routes>
   )
